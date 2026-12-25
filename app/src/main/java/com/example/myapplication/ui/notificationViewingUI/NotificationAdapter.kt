@@ -4,14 +4,11 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
-
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-
 import com.example.myapplication.R
 import com.example.myapplication.data.NotificationRecord
-
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -19,15 +16,15 @@ import java.util.Locale
 class NotificationAdapter :
     ListAdapter<NotificationRecord, NotificationAdapter.NotificationViewHolder>(NotificationDiffCallback()) {
 
+    private val dateFormat = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())   // created once, not per row
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): NotificationViewHolder {
-        val view = LayoutInflater.from(parent.context)
-            .inflate(R.layout.item_notification, parent, false)
+        val view = LayoutInflater.from(parent.context).inflate(R.layout.item_notification, parent, false)
         return NotificationViewHolder(view)
     }
 
     override fun onBindViewHolder(holder: NotificationViewHolder, position: Int) {
-        val record = getItem(position)
-        holder.bind(record)
+        holder.bind(getItem(position))
     }
 
     inner class NotificationViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
@@ -36,25 +33,16 @@ class NotificationAdapter :
         private val timestamp: TextView = itemView.findViewById(R.id.notification_date_and_time)
 
         fun bind(record: NotificationRecord) {
-            title.text = record.title
-            content.text = record.content ?: "No Content"
-            timestamp.text = formatDate(record.dateTime)
+            title.text = record.title.orEmpty().ifEmpty { "(no title)" }
+            content.text = record.content.orEmpty().ifEmpty { "No Content" }
+            val whenText = record.dateTime?.let { dateFormat.format(Date(it)) } ?: "Unknown"
+            val app = record.appName ?: record.packageName
+            timestamp.text = if (app.isNullOrEmpty()) whenText else "$app  ·  $whenText"
         }
-    }
-
-    private fun formatDate(timestamp: Long?): String {
-        if (timestamp == null) return "Unknown"
-        val sdf = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
-        return sdf.format(Date(timestamp))
     }
 }
 
 class NotificationDiffCallback : DiffUtil.ItemCallback<NotificationRecord>() {
-    override fun areItemsTheSame(oldItem: NotificationRecord, newItem: NotificationRecord): Boolean {
-        return oldItem.id == newItem.id
-    }
-
-    override fun areContentsTheSame(oldItem: NotificationRecord, newItem: NotificationRecord): Boolean {
-        return oldItem == newItem
-    }
+    override fun areItemsTheSame(old: NotificationRecord, new: NotificationRecord) = old.id == new.id
+    override fun areContentsTheSame(old: NotificationRecord, new: NotificationRecord) = old == new
 }

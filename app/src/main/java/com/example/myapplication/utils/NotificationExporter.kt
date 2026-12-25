@@ -1,39 +1,48 @@
 package com.example.myapplication.utils
 
 import android.content.Context
-
-import com.example.myapplication.data.NotificationRecord
-
-import com.google.gson.GsonBuilder
-
-import java.io.File
+import android.net.Uri
+import com.example.myapplication.data.NotificationDao
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Streams the whole history to a CSV file the user picks (phone or SD card). Constant memory. */
 object NotificationExporter {
 
-    fun export(context: Context, records: List<NotificationRecord>): File {
-        val gson = GsonBuilder().setPrettyPrinting().create()
-        val exportableRecords = records.map { record ->
-            mapOf(
-                "id" to record.id,
-                "packageName" to record.packageName,
-                "title" to record.title,
-                "text" to record.content,
-                "dateTime" to record.dateTime?.let { formatDate(it) }
-            )
+    suspend fun exportCsv(context: Context, uri: Uri, dao: NotificationDao): Int {
+        var count = 0
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+        val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Cannot open file")
+        out.bufferedWriter(Charsets.UTF_8).use { w ->
+            w.write("\uFEFF")                                  // BOM so Excel reads UTF-8 correctly
+            w.write("time,app,package,title,text\r\n")
+            var beforeTime = Long.MAX_VALUE
+            var beforeId = Long.MAX_VALUE
+            while (true) {
+                val page = dao.page(beforeTime, beforeId, "", 500)
+                if (page.isEmpty()) break
+                for (r in page) {
+                    w.write(
+                        listOf(
+                            fmt.format(Date(r.dateTime ?: 0L)), r.appName ?: "", r.packageName ?: "",
+                            r.title ?: "", r.content ?: ""
+                        ).joinToString(",") { csv(it) }
+                    )
+                    w.write("\r\n")
+                    count++
+                }
+                beforeTime = page.last().dateTime ?: 0L
+                beforeId = page.last().id
+            }
         }
-
-        val json = gson.toJson(exportableRecords)
-
-        val file = File(context.getExternalFilesDir(null), "notifications_export.json")
-        file.writeText(json)
-        return file
+        return count
     }
 
-    private fun formatDate(timestamp: Long): String {
-        val sdf = SimpleDateFormat("dd MMM yyyy, HH:mm:ss", Locale.getDefault())
-        return sdf.format(Date(timestamp))
+    /** Quotes the cell and defuses spreadsheet formulas (a malicious SMS could start with "=" or "@"). */
+    private fun csv(value: String): String {
+        val safe = if (value.isNotEmpty() && value[0] in "=+-@\t\r") "'$value" else value
+        return "\"" + safe.replace("\"", "\"\"") + "\""
     }
 }

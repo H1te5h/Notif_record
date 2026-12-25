@@ -96,4 +96,37 @@ object Syncer {
         }
     }
     
+<<<<<<< HEAD
     }
+=======
+    /** Call after the user picks a different folder: everything is written again into the new one. */
+    suspend fun onFolderChanged(ctx: Context) = withContext(Dispatchers.IO){
+        NotificationDatabase.getDatabase(ctx).notificationDao().resetSynced()
+        
+    }
+    
+    /** Restore: reads every *.jsonl in the backup folder back into the database (duplicates are ignored). */
+    suspend fun importFromFolder(ctx: Context): Int = withContext(Dispatchers.IO){
+        val app = ctx.applicationContext
+        val dao = NotificationDatabase.getDatabase(app).notificationDao()
+        val sink = BackupStore.openSink(app)
+        var inserted = 0
+        for (name in sink.listJson()){
+            sink.open(name).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                val buf = ArrayList<NotificationRecord>(500)
+                for (line in lines){
+                    if (line.isBlank()) continue
+                        // Process the line and add to buf
+                        BackupStore.decode(line)?.let { buf.add(it) }
+                    if (buf.size >= 500) {
+                        inserted += dao.insertAll(buf).count { it != -1L }
+                        buf.clear()
+                    }
+                }
+                if (buf.isNotEmpty()) inserted += dao.insertAll(buf).count { it != -1L }
+            }
+        }
+        inserted
+    }
+}
+>>>>>>> 78807c7 (Added BackupStore and Syncer but Syncer is incomplete.)

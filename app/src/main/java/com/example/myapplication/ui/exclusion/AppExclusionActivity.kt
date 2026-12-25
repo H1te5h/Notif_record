@@ -1,19 +1,13 @@
 package com.example.myapplication.ui.exclusion
 
-import android.annotation.SuppressLint
-import android.content.pm.ApplicationInfo
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
-
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.Toolbar
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
-
 import com.example.myapplication.databinding.ActivityAppExclusionBinding
 import com.example.myapplication.utils.AppExclusionManager
-import com.example.myapplication.data.AppInfo
-
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,12 +22,13 @@ class AppExclusionActivity : AppCompatActivity() {
         binding = ActivityAppExclusionBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        val toolbar: Toolbar = binding.toolbar
-        setSupportActionBar(toolbar)
+        setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.title = "Manage Excluded Apps"
 
-        setupRecyclerView()
+        adapter = ExclusionAppAdapter(this, lifecycleScope)
+        binding.rvAppExclusions.layoutManager = LinearLayoutManager(this)
+        binding.rvAppExclusions.adapter = adapter
         loadApps()
     }
 
@@ -41,31 +36,22 @@ class AppExclusionActivity : AppCompatActivity() {
         onBackPressedDispatcher.onBackPressed()
         return true
     }
-    private fun setupRecyclerView() {
-        adapter = ExclusionAppAdapter(this, emptyList(), mutableSetOf())
-        binding.rvAppExclusions.layoutManager = LinearLayoutManager(this)
-        binding.rvAppExclusions.adapter = adapter
-    }
 
-    @SuppressLint("QueryPermissionsNeeded")
+    @Suppress("DEPRECATION")
     private fun loadApps() {
         binding.progressBar.visibility = View.VISIBLE
         lifecycleScope.launch {
-            val appList = withContext(Dispatchers.IO) {
+            val apps = withContext(Dispatchers.IO) {
                 val pm = packageManager
-                pm.getInstalledApplications(0)
-                    .filter { it.flags and ApplicationInfo.FLAG_SYSTEM == 0 }
-                    .map {
-                        AppInfo(
-                            appName = it.loadLabel(pm).toString(),
-                            packageName = it.packageName,
-                            icon = it.loadIcon(pm)
-                        )
-                    }
-                    .sortedBy { it.appName.lowercase() }
+                // Every app with a launcher icon (includes Messages, Phone, etc.), without the heavy QUERY_ALL_PACKAGES.
+                val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                pm.queryIntentActivities(launcher, 0)
+                    .map { AppEntry(it.loadLabel(pm).toString(), it.activityInfo.packageName) }
+                    .distinctBy { it.packageName }
+                    .filter { it.packageName != packageName }
+                    .sortedBy { it.label.lowercase() }
             }
-            val excludedApps = AppExclusionManager.getAllExcludedApps(this@AppExclusionActivity)
-            adapter.updateData(appList, excludedApps)
+            adapter.updateData(apps, AppExclusionManager.getAllExcludedApps(this@AppExclusionActivity))
             binding.progressBar.visibility = View.GONE
         }
     }
